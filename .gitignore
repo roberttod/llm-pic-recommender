@@ -1,0 +1,6 @@
+node_modules/
+*.log
+.DS_Store
+# learned index is runtime state; keep an empty seed so the dir exists
+data/seed-store.json
+data/prompt.txt

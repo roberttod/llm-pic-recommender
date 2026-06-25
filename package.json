@@ -1,0 +1,13 @@
+{
+  "name": "llm-pic-recommender-v2",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Prompt-driven image surfacer that drives Safari on iOS via ios-webkit-debug-proxy, builds its own image index by browsing old-school forums/galleries, and curates with a local LLM (DeepSeek-R1).",
+  "scripts": {
+    "start": "node app.mjs"
+  },
+  "dependencies": {
+    "ws": "^8.18.0"
+  }
+}
