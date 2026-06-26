@@ -1,10 +1,14 @@
 // Seed selection + host-side scoring. R1 proposes URLs (using learned history),
 // we fetch each and count real images = the yield score, then persist it.
+import Anthropic from '@anthropic-ai/sdk';
 import { rankedFor, record, save } from './store.mjs';
 
-const OLLAMA = process.env.OLLAMA || 'http://localhost:11434';
-const R1_MODEL = process.env.R1_MODEL || 'deepseek-r1:8b';     // reasoning: curation
-const FAST_MODEL = process.env.FAST_MODEL || 'qwen2.5:3b';     // fast: seed URL-finding
+// Curation + seed URL-finding now run on Anthropic models instead of a local
+// Ollama server. Both roles default to the most capable model; override per role
+// via env if you want a cheaper model for the fast seed-finding pass.
+const REASON_MODEL = process.env.REASON_MODEL || 'claude-opus-4-8';  // reasoning: curation
+const FAST_MODEL = process.env.FAST_MODEL || 'claude-opus-4-8';      // fast: seed URL-finding
+const anthropic = new Anthropic();  // reads ANTHROPIC_API_KEY from the environment
 const UA = { 'User-Agent': 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15' };
 // Domains that reliably break the browse loop (login walls / heavy SPA / watermarked
 // stock paywalls / anti-bot) — never use.
@@ -16,23 +20,20 @@ const BLOCKED = [
 ];
 const isBlocked = (u) => BLOCKED.some((re) => { try { return re.test(new URL(u).hostname); } catch { return false; } });
 
-// keep_alive:-1 keeps the model resident so there's no cold reload between prompts.
+// One Messages API call per prompt. Adaptive thinking lets the model decide how
+// much to reason about curation/seed-finding; we only read the final text blocks.
 async function chat(model, user, system, timeoutMs = 90000) {
-  const ctrl = new AbortController();
-  const t = setTimeout(() => ctrl.abort(), timeoutMs);
-  try {
-    const r = await fetch(`${OLLAMA}/api/chat`, {
-      method: 'POST', headers: { 'content-type': 'application/json' }, signal: ctrl.signal,
-      body: JSON.stringify({ model, stream: false, keep_alive: -1, options: { temperature: 0.5 },
-        messages: [...(system ? [{ role: 'system', content: system }] : []), { role: 'user', content: user }] }),
-    });
-    if (!r.ok) throw new Error('ollama HTTP ' + r.status);
-    const j = await r.json();
-    return (j.message?.content || '').replace(/<think>[\s\S]*?<\/think>/g, '').trim();
-  } finally { clearTimeout(t); }
+  const msg = await anthropic.messages.create({
+    model,
+    max_tokens: 4096,
+    thinking: { type: 'adaptive' },
+    ...(system ? { system } : {}),
+    messages: [{ role: 'user', content: user }],
+  }, { timeout: timeoutMs });
+  return msg.content.filter((b) => b.type === 'text').map((b) => b.text).join('').trim();
 }
-export const r1 = (user, system, timeoutMs) => chat(R1_MODEL, user, system, timeoutMs);    // reasoning
-export const fast = (user, system, timeoutMs) => chat(FAST_MODEL, user, system, timeoutMs); // fast
+export const r1 = (user, system, timeoutMs) => chat(REASON_MODEL, user, system, timeoutMs);  // reasoning
+export const fast = (user, system, timeoutMs) => chat(FAST_MODEL, user, system, timeoutMs);  // fast
 export function extractJSON(txt) { const m = txt.match(/\[[\s\S]*\]/); if (!m) throw new Error('no JSON'); return JSON.parse(m[0]); }
 
 const isJunk = (u) => /\.svg(\?|$)/i.test(u) || /sprite|icon|logo|avatar|favicon|spacer|pixel|1x1|blank|emoji/i.test(u);
@@ -117,7 +118,9 @@ export async function webDiscover(query, n = 8) {
       const r = await fetch(endpoint, {
         method: 'POST',
         headers: { ...UA, 'content-type': 'application/x-www-form-urlencoded' },
-        body: 'q=' + encodeURIComponent(query + ' photo gallery forum'),
+        // kp=1 turns on DuckDuckGo's strict SafeSearch so the surfaced pages stay
+        // safe-for-work regardless of what the user typed in the search input.
+        body: 'q=' + encodeURIComponent(query + ' photo gallery forum') + '&kp=1',
       });
       const html = await r.text();
       let m;

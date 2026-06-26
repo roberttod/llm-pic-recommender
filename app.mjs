@@ -292,7 +292,7 @@ async function main() {
     try {
 
     // 1) pick pages to browse — R1 proposes (reusing the learned store), host-checked
-    await c.evalJS(statusExpr('DeepSeek is finding forums (takes a moment)…')).catch(() => {});
+    await c.evalJS(statusExpr('Claude is finding forums (takes a moment)…')).catch(() => {});
     let seeds = [];
     const setStatus = (t) => c.evalJS(statusExpr(t)).catch(() => {});
     try { seeds = await withHeartbeat(c, () => getSeeds(db, q, setStatus)); } catch (e) { console.log('seed error', e.message); }
@@ -333,8 +333,8 @@ async function main() {
     }
     store.save(db);
 
-    // 3) rank our own index against the prompt — DeepSeek-R1
-    await c.evalJS(statusExpr('DeepSeek is curating ' + index.length + ' images…')).catch(() => {});
+    // 3) rank our own index against the prompt — Claude
+    await c.evalJS(statusExpr('Claude is curating ' + index.length + ' images…')).catch(() => {});
     const top = await withHeartbeat(c, () => rankIndex(index, q));
     console.log('surfacing', top.length, 'of', index.length, 'indexed images');
 
